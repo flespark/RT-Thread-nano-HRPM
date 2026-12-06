@@ -13,6 +13,8 @@
  * 2016-08-09     ArdaFu       add method to get the handler of the idle thread.
  * 2018-02-07     Bernard      lock scheduler to protect tid->cleanup.
  * 2018-07-14     armink       add idle hook list
+ * 2018-11-22     Jesven       add per cpu idle task
+ *                             combine the code of primary and secondary cpu
  */
 
 #include <rthw.h>
@@ -115,6 +117,7 @@ rt_err_t rt_thread_idle_delhook(void (*hook)(void))
 
 #endif
 
+#ifdef RT_USING_HEAP
 /* Return whether there is defunctional thread to be deleted. */
 rt_inline int _has_defunct_thread(void)
 {
@@ -128,6 +131,7 @@ rt_inline int _has_defunct_thread(void)
 
     return l->next != l;
 }
+#endif
 
 /**
  * @ingroup Thread
@@ -192,6 +196,8 @@ static void rt_thread_idle_entry(void *parameter)
         rt_thread_idle_excute();
 #ifdef RT_USING_PM
         rt_system_power_manager();
+        /* proactively yield after wakeup rather than waiting for next SysTick */
+        rt_thread_yield();
 #endif
     }
 }

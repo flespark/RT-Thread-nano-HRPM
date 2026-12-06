@@ -1,0 +1,9 @@
+from building import *
+
+cwd = GetCurrentDir()
+src = ['hrpm_lptimer.c']
+CPPPATH = [cwd]
+
+group = DefineGroup('HRPM', src, depend = ['RT_USING_HRPM'], CPPPATH = CPPPATH)
+
+Return('group')

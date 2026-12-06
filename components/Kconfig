@@ -20,6 +20,9 @@ config RT_MAIN_THREAD_PRIORITY
     default 85 if RT_THREAD_PRIORITY_256
 endif
 
+source "$RTT_DIR/components/hrpm/Kconfig"
+source "$RTT_DIR/components/pm/Kconfig"
+source "$RTT_DIR/components/srtc/Kconfig"
 source "$RTT_DIR/components/finsh/Kconfig"
 
 endmenu

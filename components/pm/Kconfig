@@ -1,0 +1,16 @@
+menuconfig RT_USING_PM
+    bool "PM: Lightweight device-free Nano Power Management 2.0"
+    default y
+    help
+        Lightweight PM 2.0 adapted for RT-Thread Nano without RT_USING_DEVICE.
+
+if RT_USING_PM
+config PM_TICKLESS_THRESHOLD_TIME
+    int "Minimum remaining sleep time threshold (ms)"
+    range 1 1000
+    default 2
+
+config PM_ENABLE_THRESHOLD_SLEEP_MODE
+    bool "Enable threshold-based light/deep sleep selection"
+    default n
+endif

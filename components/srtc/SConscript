@@ -1,0 +1,9 @@
+from building import *
+
+cwd = GetCurrentDir()
+src = ['srtc.c']
+CPPPATH = [cwd]
+
+group = DefineGroup('sRTC', src, depend = ['RT_USING_SRTC'], CPPPATH = CPPPATH)
+
+Return('group')

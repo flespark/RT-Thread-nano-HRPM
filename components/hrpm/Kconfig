@@ -1,0 +1,17 @@
+menuconfig RT_USING_HRPM
+    bool "HRPM: Dual-LPTimer Relay high-resolution tickless engine"
+    default y
+    help
+        Use two 32.768 kHz low-power timers in relay to drive the RT-Thread kernel
+        timebase and hardware event-driven timers with zero sleep/wakeup tick drift.
+
+if RT_USING_HRPM
+config HRPM_LPTIMER_TICKS_PER_SECOND
+    int "LPTimer tick frequency (Hz)"
+    range 256 32768
+    default RT_TICK_PER_SECOND
+
+config RT_USING_HRPM_LEGACY_API
+    bool "Enable rt_tick_timer_* compatibility alias macros"
+    default n
+endif

@@ -1,0 +1,6 @@
+menuconfig RT_USING_SRTC
+    bool "sRTC: Software RTC calendar and calendar alarm timers"
+    default y
+    help
+        Software POSIX calendar (struct tm), Unix/GPS epoch helpers, and
+        rt_rtc_timer_* calendar alarm timers driven by the 1 Hz Base LPTimer.

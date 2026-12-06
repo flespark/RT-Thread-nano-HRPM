@@ -101,6 +101,30 @@ rt_err_t rt_timer_control(rt_timer_t timer, int cmd, void *arg);
 rt_tick_t rt_timer_next_timeout_tick(void);
 void rt_timer_check(void);
 
+#ifdef RT_USING_SRTC
+void rt_rtc_timer_init(rt_timer_t  timer,
+                       const char *name,
+                       void (*timeout)(void *parameter),
+                       void       *parameter,
+                       rt_uint8_t  mask,
+                       rt_uint32_t alarm,
+                       rt_uint8_t  flag);
+rt_err_t rt_rtc_timer_detach(rt_timer_t timer);
+rt_err_t rt_rtc_timer_start(rt_timer_t timer);
+rt_err_t rt_rtc_timer_stop(rt_timer_t timer);
+void rt_rtc_timer_check(void);
+#endif /* RT_USING_SRTC */
+
+#ifdef RT_USING_HRPM_LEGACY_API
+#define rt_tick_timer_init         rt_timer_init
+#define rt_tick_timer_detach       rt_timer_detach
+#define rt_tick_timer_create       rt_timer_create
+#define rt_tick_timer_delete       rt_timer_delete
+#define rt_tick_timer_start        rt_timer_start
+#define rt_tick_timer_stop         rt_timer_stop
+#define rt_tick_timer_next_timeout rt_timer_next_timeout_tick
+#define rt_tick_timer_check        rt_timer_check
+#endif /* RT_USING_HRPM_LEGACY_API */
 
 #ifdef RT_USING_HOOK
 void rt_timer_enter_sethook(void (*hook)(struct rt_timer *timer));

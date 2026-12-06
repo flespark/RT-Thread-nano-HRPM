@@ -27,6 +27,15 @@ else:
 if not GetDepend('RT_USING_DEVICE'):
     SrcRemove(src, ['device.c'])
 
+if GetDepend('RT_USING_HRPM'):
+    CPPPATH += [RTT_ROOT + '/components/hrpm']
+
+if GetDepend('RT_USING_SRTC'):
+    CPPPATH += [RTT_ROOT + '/components/srtc']
+
+if GetDepend('RT_USING_PM'):
+    CPPPATH += [RTT_ROOT + '/components/pm']
+
 group = DefineGroup('Kernel', src, depend = [''], CPPPATH = CPPPATH)
 
 Return('group')

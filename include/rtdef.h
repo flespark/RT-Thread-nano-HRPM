@@ -442,6 +442,9 @@ struct rt_timer
 
     rt_tick_t        init_tick;                         /**< timer timeout tick */
     rt_tick_t        timeout_tick;                      /**< timeout tick */
+#ifdef RT_USING_SRTC
+    rt_uint8_t       alarm_mask;                        /**< software RTC alarm mask (0 for tick timer) */
+#endif
 };
 typedef struct rt_timer *rt_timer_t;
 

@@ -38,7 +38,8 @@ config RT_THREAD_PRIORITY_MAX
 
 config RT_TICK_PER_SECOND
     int "Tick frequency, Hz"
-    range 10 1000
+    range 10 32768
+    default 4096 if RT_USING_HRPM
     default 1000
     help
         System tick frequency in Hz. In HRPM mode this equals the LPTimer tick frequency.
@@ -213,6 +214,9 @@ config RT_CONSOLEBUF_SIZE
     int "The buffer size for console log printf"
     default 256
 
+config RT_CONSOLE_ADD_TIMESTAMP
+    bool "Prepend timestamp hook output on console log lines"
+    default n
 endif
 
 config RT_VER_NUM

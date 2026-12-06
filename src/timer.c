@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2006-2021, RT-Thread Development Team
+ * Copyright (c) 2006-2026, RT-Thread Development Team & HRPM Contributors
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -16,10 +16,699 @@
  * 2012-12-15     Bernard      fix the next timeout issue in soft timer
  * 2014-07-12     Bernard      does not lock scheduler when invoking soft-timer
  *                             timeout function.
+ * 2026-12-06     HRPM         event-driven dual-LPTimer HRPM mode, 32-bit wrap-safe
+ *                             insert/check, optional sRTC calendar timers, standard fallback
  */
 
 #include <rtthread.h>
 #include <rthw.h>
+
+#ifdef RT_USING_HRPM
+
+#include <hrpm_lptimer.h>
+#ifdef RT_USING_SRTC
+#include <srtc.h>
+#endif
+
+/* hard tick timer list (always available, independent of RT_USING_TIMER_SOFT) */
+static rt_list_t rt_timer_list;
+
+#ifdef RT_USING_SRTC
+/* calendar RTC timer list */
+static rt_list_t rt_rtc_timer_list;
+#endif
+
+#ifdef RT_USING_TIMER_SOFT
+#define RT_SOFT_TIMER_IDLE              1
+#define RT_SOFT_TIMER_BUSY              0
+
+#ifndef RT_TIMER_THREAD_STACK_SIZE
+#define RT_TIMER_THREAD_STACK_SIZE      512
+#endif
+
+#ifndef RT_TIMER_THREAD_PRIO
+#define RT_TIMER_THREAD_PRIO            0
+#endif
+
+/* soft timer list */
+static rt_list_t rt_soft_timer_list;
+/* soft timer status */
+static rt_uint8_t soft_timer_status = RT_SOFT_TIMER_IDLE;
+/* soft timer thread */
+struct rt_thread timer_thread;
+ALIGN(RT_ALIGN_SIZE)
+static rt_uint8_t timer_thread_stack[RT_TIMER_THREAD_STACK_SIZE];
+#endif /* RT_USING_TIMER_SOFT */
+
+#ifdef RT_USING_HOOK
+extern void (*rt_object_take_hook)(struct rt_object *object);
+extern void (*rt_object_put_hook)(struct rt_object *object);
+static void (*rt_timer_enter_hook)(struct rt_timer *timer);
+static void (*rt_timer_exit_hook)(struct rt_timer *timer);
+
+void rt_timer_enter_sethook(void (*hook)(struct rt_timer *timer))
+{
+    rt_timer_enter_hook = hook;
+}
+
+void rt_timer_exit_sethook(void (*hook)(struct rt_timer *timer))
+{
+    rt_timer_exit_hook = hook;
+}
+#endif
+
+static void _rt_timer_init(rt_timer_t timer,
+                           void (*timeout)(void *parameter),
+                           void      *parameter,
+                           rt_tick_t  time,
+                           rt_uint8_t flag)
+{
+    timer->parent.flag  = flag;
+    timer->parent.flag &= ~RT_TIMER_FLAG_ACTIVATED;
+
+    timer->timeout_func = timeout;
+    timer->parameter    = parameter;
+    timer->init_tick    = time;
+    timer->timeout_tick = 0;
+#ifdef RT_USING_SRTC
+    timer->alarm_mask   = 0;
+#endif
+
+    rt_list_init(&(timer->row[0]));
+}
+
+rt_inline rt_list_t *_get_tick_timer_list(rt_timer_t timer)
+{
+#ifdef RT_USING_TIMER_SOFT
+    if (timer->parent.flag & RT_TIMER_FLAG_SOFT_TIMER)
+    {
+        return &rt_soft_timer_list;
+    }
+#endif
+    return &rt_timer_list;
+}
+
+static void _sync_hw_timeout_unlocked(rt_list_t *timer_list)
+{
+    if (timer_list == &rt_timer_list)
+    {
+        if (rt_list_isempty(&rt_timer_list))
+        {
+            rt_hrpm_clear_tick_timeout();
+        }
+        else
+        {
+            rt_timer_t head = rt_list_entry(rt_timer_list.next, struct rt_timer, row[0]);
+            rt_hrpm_set_tick_timeout(head->timeout_tick);
+        }
+    }
+#ifdef RT_USING_SRTC
+    else if (timer_list == &rt_rtc_timer_list)
+    {
+        if (rt_list_isempty(&rt_rtc_timer_list))
+        {
+            rt_hrpm_clear_rtc_timeout();
+        }
+        else
+        {
+            rt_timer_t head = rt_list_entry(rt_rtc_timer_list.next, struct rt_timer, row[0]);
+            rt_hrpm_set_rtc_timeout(head->timeout_tick);
+        }
+    }
+#endif
+}
+
+/**
+ * Compute absolute expiration tick/epoch for timer.
+ */
+static rt_tick_t _compute_timeout_tick(rt_timer_t timer)
+{
+#ifdef RT_USING_SRTC
+    if (timer->alarm_mask != 0)
+    {
+        return (rt_tick_t)rt_rtc_get_next_alarm_time((int)timer->init_tick, timer->alarm_mask);
+    }
+#endif
+    return (rt_tick_t)(rt_hrpm_get_tick() + timer->init_tick);
+}
+
+/**
+ * Insert timer into sorted list (ascending expiration with 32-bit wrap-around safety).
+ * Caller MUST hold interrupt lock.
+ */
+static void _insert_timer_unlocked(rt_timer_t timer, rt_list_t *timer_list, rt_bool_t update_hw)
+{
+    struct rt_list_node *node;
+    rt_timer_t t;
+
+    timer->timeout_tick = _compute_timeout_tick(timer);
+
+    rt_list_for_each(node, timer_list)
+    {
+        t = rt_list_entry(node, struct rt_timer, row[0]);
+        /*
+         * Signed modular comparison: positive means t expires strictly AFTER timer,
+         * preserving FIFO order for equal expiration ticks and handling 32-bit wrap-around.
+         */
+        if ((rt_int32_t)(t->timeout_tick - timer->timeout_tick) > 0)
+        {
+            break;
+        }
+    }
+
+    rt_list_insert_before(node, &(timer->row[0]));
+    timer->parent.flag |= RT_TIMER_FLAG_ACTIVATED;
+
+    if (update_hw && timer_list->next == &(timer->row[0]))
+    {
+        _sync_hw_timeout_unlocked(timer_list);
+    }
+}
+
+/**
+ * Remove timer from its list.
+ * Caller MUST hold interrupt lock.
+ */
+static void _remove_timer_unlocked(rt_timer_t timer, rt_list_t *timer_list, rt_bool_t update_hw)
+{
+    rt_bool_t was_head = (timer_list->next == &(timer->row[0])) ? RT_TRUE : RT_FALSE;
+
+    rt_list_remove(&(timer->row[0]));
+    timer->parent.flag &= ~RT_TIMER_FLAG_ACTIVATED;
+
+    if (update_hw && was_head)
+    {
+        _sync_hw_timeout_unlocked(timer_list);
+    }
+}
+
+static rt_err_t _timer_list_next_timeout(rt_list_t *timer_list, rt_tick_t *timeout_tick)
+{
+    struct rt_timer *timer;
+    register rt_base_t level;
+
+    level = rt_hw_interrupt_disable();
+    if (!rt_list_isempty(timer_list))
+    {
+        timer = rt_list_entry(timer_list->next, struct rt_timer, row[0]);
+        *timeout_tick = timer->timeout_tick;
+        rt_hw_interrupt_enable(level);
+        return RT_EOK;
+    }
+
+    rt_hw_interrupt_enable(level);
+    return -RT_ERROR;
+}
+
+void rt_timer_init(rt_timer_t  timer,
+                   const char *name,
+                   void (*timeout)(void *parameter),
+                   void       *parameter,
+                   rt_tick_t   time,
+                   rt_uint8_t  flag)
+{
+    RT_ASSERT(timer != RT_NULL);
+
+    rt_object_init((rt_object_t)timer, RT_Object_Class_Timer, name);
+    _rt_timer_init(timer, timeout, parameter, time, flag);
+}
+
+rt_err_t rt_timer_detach(rt_timer_t timer)
+{
+    register rt_base_t level;
+    rt_list_t *timer_list;
+
+    RT_ASSERT(timer != RT_NULL);
+    RT_ASSERT(rt_object_get_type(&timer->parent) == RT_Object_Class_Timer);
+    RT_ASSERT(rt_object_is_systemobject(&timer->parent));
+
+    timer_list = _get_tick_timer_list(timer);
+
+    level = rt_hw_interrupt_disable();
+    _remove_timer_unlocked(timer, timer_list, RT_TRUE);
+    rt_hw_interrupt_enable(level);
+
+    rt_object_detach((rt_object_t)timer);
+
+    return RT_EOK;
+}
+
+#ifdef RT_USING_HEAP
+rt_timer_t rt_timer_create(const char *name,
+                           void (*timeout)(void *parameter),
+                           void       *parameter,
+                           rt_tick_t   time,
+                           rt_uint8_t  flag)
+{
+    struct rt_timer *timer;
+
+    timer = (struct rt_timer *)rt_object_allocate(RT_Object_Class_Timer, name);
+    if (timer == RT_NULL)
+    {
+        return RT_NULL;
+    }
+
+    _rt_timer_init(timer, timeout, parameter, time, flag);
+    return timer;
+}
+
+rt_err_t rt_timer_delete(rt_timer_t timer)
+{
+    register rt_base_t level;
+    rt_list_t *timer_list;
+
+    RT_ASSERT(timer != RT_NULL);
+    RT_ASSERT(rt_object_get_type(&timer->parent) == RT_Object_Class_Timer);
+    RT_ASSERT(rt_object_is_systemobject(&timer->parent) == RT_FALSE);
+
+    timer_list = _get_tick_timer_list(timer);
+
+    level = rt_hw_interrupt_disable();
+    _remove_timer_unlocked(timer, timer_list, RT_TRUE);
+    rt_hw_interrupt_enable(level);
+
+    rt_object_delete((rt_object_t)timer);
+
+    return RT_EOK;
+}
+#endif
+
+rt_err_t rt_timer_start(rt_timer_t timer)
+{
+    register rt_base_t level;
+    rt_list_t *timer_list;
+
+    RT_ASSERT(timer != RT_NULL);
+    RT_ASSERT(rt_object_get_type(&timer->parent) == RT_Object_Class_Timer);
+    RT_ASSERT(timer->init_tick < RT_TICK_MAX / 2);
+
+    timer_list = _get_tick_timer_list(timer);
+
+    level = rt_hw_interrupt_disable();
+
+    /* Remove if already active (atomic under interrupt lock) */
+    if (!rt_list_isempty(&(timer->row[0])))
+    {
+        _remove_timer_unlocked(timer, timer_list, RT_TRUE);
+    }
+
+    RT_OBJECT_HOOK_CALL(rt_object_take_hook, (&(timer->parent)));
+
+    _insert_timer_unlocked(timer, timer_list, RT_TRUE);
+
+    rt_hw_interrupt_enable(level);
+
+#ifdef RT_USING_TIMER_SOFT
+    if (timer->parent.flag & RT_TIMER_FLAG_SOFT_TIMER)
+    {
+        if ((soft_timer_status == RT_SOFT_TIMER_IDLE) &&
+            ((timer_thread.stat & RT_THREAD_STAT_MASK) == RT_THREAD_SUSPEND))
+        {
+            rt_thread_resume(&timer_thread);
+            rt_schedule();
+        }
+    }
+#endif
+
+    return RT_EOK;
+}
+
+rt_err_t rt_timer_stop(rt_timer_t timer)
+{
+    register rt_base_t level;
+    rt_list_t *timer_list;
+
+    RT_ASSERT(timer != RT_NULL);
+    RT_ASSERT(rt_object_get_type(&timer->parent) == RT_Object_Class_Timer);
+
+    if (!(timer->parent.flag & RT_TIMER_FLAG_ACTIVATED))
+    {
+        return -RT_ERROR;
+    }
+
+    timer_list = _get_tick_timer_list(timer);
+
+    RT_OBJECT_HOOK_CALL(rt_object_put_hook, (&(timer->parent)));
+
+    level = rt_hw_interrupt_disable();
+    _remove_timer_unlocked(timer, timer_list, RT_TRUE);
+    rt_hw_interrupt_enable(level);
+
+    return RT_EOK;
+}
+
+rt_err_t rt_timer_control(rt_timer_t timer, int cmd, void *arg)
+{
+    register rt_base_t level;
+
+    RT_ASSERT(timer != RT_NULL);
+    RT_ASSERT(rt_object_get_type(&timer->parent) == RT_Object_Class_Timer);
+
+    level = rt_hw_interrupt_disable();
+    switch (cmd)
+    {
+    case RT_TIMER_CTRL_GET_TIME:
+        *(rt_tick_t *)arg = timer->init_tick;
+        break;
+
+    case RT_TIMER_CTRL_SET_TIME:
+        RT_ASSERT((*(rt_tick_t *)arg) < RT_TICK_MAX / 2);
+        timer->init_tick = *(rt_tick_t *)arg;
+        break;
+
+    case RT_TIMER_CTRL_SET_ONESHOT:
+        timer->parent.flag &= ~RT_TIMER_FLAG_PERIODIC;
+        break;
+
+    case RT_TIMER_CTRL_SET_PERIODIC:
+        timer->parent.flag |= RT_TIMER_FLAG_PERIODIC;
+        break;
+
+    case RT_TIMER_CTRL_GET_STATE:
+        if (timer->parent.flag & RT_TIMER_FLAG_ACTIVATED)
+        {
+            *(rt_uint32_t *)arg = RT_TIMER_FLAG_ACTIVATED;
+        }
+        else
+        {
+            *(rt_uint32_t *)arg = RT_TIMER_FLAG_DEACTIVATED;
+        }
+        break;
+
+    default:
+        break;
+    }
+    rt_hw_interrupt_enable(level);
+
+    return RT_EOK;
+}
+
+rt_tick_t rt_timer_next_timeout_tick(void)
+{
+    rt_tick_t next_timeout = RT_TICK_MAX;
+    _timer_list_next_timeout(&rt_timer_list, &next_timeout);
+    return next_timeout;
+}
+
+void rt_timer_check(void)
+{
+    struct rt_timer *t;
+    rt_tick_t current_tick;
+    register rt_base_t level;
+
+    RT_DEBUG_LOG(RT_DEBUG_TIMER, ("timer check enter\n"));
+
+    level = rt_hw_interrupt_disable();
+
+    while (!rt_list_isempty(&rt_timer_list))
+    {
+        t = rt_list_entry(rt_timer_list.next, struct rt_timer, row[0]);
+        current_tick = rt_hrpm_get_tick();
+
+        if ((rt_int32_t)(current_tick - t->timeout_tick) >= 0)
+        {
+            RT_OBJECT_HOOK_CALL(rt_timer_enter_hook, (t));
+
+            /* Remove without reprogramming HW yet; we sync HW once after loop */
+            _remove_timer_unlocked(t, &rt_timer_list, RT_FALSE);
+
+            t->timeout_func(t->parameter);
+
+            RT_OBJECT_HOOK_CALL(rt_timer_exit_hook, (t));
+
+            /* If callback restarted this timer, do not re-insert */
+            if (!rt_list_isempty(&(t->row[0])))
+            {
+                continue;
+            }
+            if (t->parent.flag & RT_TIMER_FLAG_PERIODIC)
+            {
+                _insert_timer_unlocked(t, &rt_timer_list, RT_FALSE);
+            }
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    /* Synchronize Wakeup LPTimer once for the final head of rt_timer_list */
+    _sync_hw_timeout_unlocked(&rt_timer_list);
+
+    rt_hw_interrupt_enable(level);
+
+    RT_DEBUG_LOG(RT_DEBUG_TIMER, ("timer check leave\n"));
+}
+
+#ifdef RT_USING_TIMER_SOFT
+void rt_soft_timer_check(void)
+{
+    rt_tick_t current_tick;
+    struct rt_timer *t;
+    register rt_base_t level;
+    rt_list_t list;
+
+    rt_list_init(&list);
+
+    RT_DEBUG_LOG(RT_DEBUG_TIMER, ("software timer check enter\n"));
+
+    level = rt_hw_interrupt_disable();
+
+    while (!rt_list_isempty(&rt_soft_timer_list))
+    {
+        t = rt_list_entry(rt_soft_timer_list.next, struct rt_timer, row[0]);
+        current_tick = rt_hrpm_get_tick();
+
+        if ((rt_int32_t)(current_tick - t->timeout_tick) >= 0)
+        {
+            RT_OBJECT_HOOK_CALL(rt_timer_enter_hook, (t));
+
+            _remove_timer_unlocked(t, &rt_soft_timer_list, RT_FALSE);
+            rt_list_insert_after(&list, &(t->row[0]));
+
+            soft_timer_status = RT_SOFT_TIMER_BUSY;
+            rt_hw_interrupt_enable(level);
+
+            t->timeout_func(t->parameter);
+
+            RT_OBJECT_HOOK_CALL(rt_timer_exit_hook, (t));
+
+            level = rt_hw_interrupt_disable();
+            soft_timer_status = RT_SOFT_TIMER_IDLE;
+
+            /* Check whether the timer was detached or restarted inside callback */
+            if (rt_list_isempty(&list))
+            {
+                continue;
+            }
+            rt_list_remove(&(t->row[0]));
+            if (t->parent.flag & RT_TIMER_FLAG_PERIODIC)
+            {
+                _insert_timer_unlocked(t, &rt_soft_timer_list, RT_FALSE);
+            }
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    rt_hw_interrupt_enable(level);
+
+    RT_DEBUG_LOG(RT_DEBUG_TIMER, ("software timer check leave\n"));
+}
+
+static void rt_thread_timer_entry(void *parameter)
+{
+    rt_tick_t next_timeout;
+    (void)parameter;
+
+    while (1)
+    {
+        if (_timer_list_next_timeout(&rt_soft_timer_list, &next_timeout) != RT_EOK)
+        {
+            rt_thread_suspend(rt_thread_self());
+            rt_schedule();
+        }
+        else
+        {
+            rt_tick_t current_tick = rt_hrpm_get_tick();
+            rt_int32_t delta = (rt_int32_t)(next_timeout - current_tick);
+
+            if (delta > 0)
+            {
+                /* Sleep exact HRPM ticks with zero ms conversion rounding loss */
+                rt_thread_delay((rt_tick_t)delta);
+            }
+        }
+
+        rt_soft_timer_check();
+    }
+}
+#endif /* RT_USING_TIMER_SOFT */
+
+#ifdef RT_USING_SRTC
+void rt_rtc_timer_init(rt_timer_t  timer,
+                       const char *name,
+                       void (*timeout)(void *parameter),
+                       void       *parameter,
+                       rt_uint8_t  mask,
+                       rt_uint32_t alarm,
+                       rt_uint8_t  flag)
+{
+    RT_ASSERT(timer != RT_NULL);
+    RT_ASSERT(mask != 0);
+
+    rt_object_init(&(timer->parent), RT_Object_Class_Timer, name);
+    rt_list_init(&(timer->row[0]));
+
+    timer->parent.flag  = flag;
+    timer->parent.flag &= ~RT_TIMER_FLAG_ACTIVATED;
+
+    timer->timeout_func = timeout;
+    timer->parameter    = parameter;
+    timer->alarm_mask   = mask;
+    timer->init_tick    = (rt_tick_t)alarm;
+    timer->timeout_tick = 0;
+}
+
+rt_err_t rt_rtc_timer_detach(rt_timer_t timer)
+{
+    register rt_base_t level;
+
+    RT_ASSERT(timer != RT_NULL);
+    RT_ASSERT(rt_object_get_type(&timer->parent) == RT_Object_Class_Timer);
+    RT_ASSERT(rt_object_is_systemobject(&timer->parent));
+    RT_ASSERT(timer->alarm_mask != 0);
+
+    level = rt_hw_interrupt_disable();
+    _remove_timer_unlocked(timer, &rt_rtc_timer_list, RT_TRUE);
+    rt_hw_interrupt_enable(level);
+
+    rt_object_detach((rt_object_t)timer);
+    return RT_EOK;
+}
+
+rt_err_t rt_rtc_timer_start(rt_timer_t timer)
+{
+    register rt_base_t level;
+
+    RT_ASSERT(timer != RT_NULL);
+    RT_ASSERT(rt_object_get_type(&timer->parent) == RT_Object_Class_Timer);
+    RT_ASSERT(timer->alarm_mask != 0);
+
+    level = rt_hw_interrupt_disable();
+
+    if (!rt_list_isempty(&(timer->row[0])))
+    {
+        _remove_timer_unlocked(timer, &rt_rtc_timer_list, RT_TRUE);
+    }
+
+    RT_OBJECT_HOOK_CALL(rt_object_take_hook, (&(timer->parent)));
+
+    _insert_timer_unlocked(timer, &rt_rtc_timer_list, RT_TRUE);
+
+    rt_hw_interrupt_enable(level);
+    return RT_EOK;
+}
+
+rt_err_t rt_rtc_timer_stop(rt_timer_t timer)
+{
+    register rt_base_t level;
+
+    RT_ASSERT(timer != RT_NULL);
+    RT_ASSERT(rt_object_get_type(&timer->parent) == RT_Object_Class_Timer);
+    RT_ASSERT(timer->alarm_mask != 0);
+
+    if (!(timer->parent.flag & RT_TIMER_FLAG_ACTIVATED))
+    {
+        return -RT_ERROR;
+    }
+
+    RT_OBJECT_HOOK_CALL(rt_object_put_hook, (&(timer->parent)));
+
+    level = rt_hw_interrupt_disable();
+    _remove_timer_unlocked(timer, &rt_rtc_timer_list, RT_TRUE);
+    rt_hw_interrupt_enable(level);
+
+    return RT_EOK;
+}
+
+void rt_rtc_timer_check(void)
+{
+    struct rt_timer *t;
+    rt_uint32_t current_sec;
+    register rt_base_t level;
+
+    RT_DEBUG_LOG(RT_DEBUG_TIMER, ("rtc timer check enter\n"));
+
+    level = rt_hw_interrupt_disable();
+
+    while (!rt_list_isempty(&rt_rtc_timer_list))
+    {
+        t = rt_list_entry(rt_rtc_timer_list.next, struct rt_timer, row[0]);
+        current_sec = rt_rtc_get_epoch_sec();
+
+        if ((rt_int32_t)(current_sec - (rt_uint32_t)t->timeout_tick) >= 0)
+        {
+            RT_OBJECT_HOOK_CALL(rt_timer_enter_hook, (t));
+
+            _remove_timer_unlocked(t, &rt_rtc_timer_list, RT_FALSE);
+
+            t->timeout_func(t->parameter);
+
+            RT_OBJECT_HOOK_CALL(rt_timer_exit_hook, (t));
+
+            if (!rt_list_isempty(&(t->row[0])))
+            {
+                continue;
+            }
+            if (t->parent.flag & RT_TIMER_FLAG_PERIODIC)
+            {
+                _insert_timer_unlocked(t, &rt_rtc_timer_list, RT_FALSE);
+            }
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    _sync_hw_timeout_unlocked(&rt_rtc_timer_list);
+
+    rt_hw_interrupt_enable(level);
+
+    RT_DEBUG_LOG(RT_DEBUG_TIMER, ("rtc timer check leave\n"));
+}
+#endif /* RT_USING_SRTC */
+
+void rt_system_timer_init(void)
+{
+    rt_list_init(&rt_timer_list);
+#ifdef RT_USING_SRTC
+    rt_list_init(&rt_rtc_timer_list);
+#endif
+}
+
+void rt_system_timer_thread_init(void)
+{
+#ifdef RT_USING_TIMER_SOFT
+    rt_list_init(&rt_soft_timer_list);
+
+    rt_thread_init(&timer_thread,
+                   "timer",
+                   rt_thread_timer_entry,
+                   RT_NULL,
+                   &timer_thread_stack[0],
+                   sizeof(timer_thread_stack),
+                   RT_TIMER_THREAD_PRIO,
+                   10);
+
+    rt_thread_startup(&timer_thread);
+#endif
+}
+
+#else /* !RT_USING_HRPM : standard RT-Thread Nano v3.1.5 timer implementation */
 
 /* hard timer list */
 static rt_list_t rt_timer_list[RT_TIMER_SKIP_LIST_LEVEL];
@@ -761,3 +1450,5 @@ void rt_system_timer_thread_init(void)
 }
 
 /**@}*/
+
+#endif /* RT_USING_HRPM */

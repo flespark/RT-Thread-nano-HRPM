@@ -1,0 +1,9 @@
+from building import *
+
+cwd = GetCurrentDir()
+src = ['pm.c']
+CPPPATH = [cwd]
+
+group = DefineGroup('PM', src, depend = ['RT_USING_PM'], CPPPATH = CPPPATH)
+
+Return('group')

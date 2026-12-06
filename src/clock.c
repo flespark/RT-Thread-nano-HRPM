@@ -20,6 +20,13 @@
 static rt_tick_t rt_tick = 0;
 
 /**
+ * Optional weak hook invoked on each SysTick interrupt (e.g., for vendor HAL/DDL tick).
+ */
+RT_WEAK void rt_hw_tick_increase_hook(void)
+{
+}
+
+/**
  * This function will initialize system tick and set it to zero.
  * @ingroup SystemInit
  *
@@ -67,8 +74,10 @@ void rt_tick_increase(void)
 {
     struct rt_thread *thread;
 
+    rt_hw_tick_increase_hook();
+
     /* increase the global tick */
-    ++ rt_tick;
+    ++rt_tick;
 
     /* check time slice */
     thread = rt_thread_self();

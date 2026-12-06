@@ -94,27 +94,45 @@ rt_uint8_t *rt_hw_stack_init(void       *tentry,
 extern long list_thread(void);
 #endif
 extern rt_thread_t rt_current_thread;
+
+/**
+ * Optional weak hook for custom fault diagnostics (e.g., CmBacktrace).
+ * Return RT_EOK if handled to skip default register dump.
+ */
+RT_WEAK rt_err_t rt_hw_hard_fault_hook(void *context)
+{
+    (void)context;
+    return -RT_ENOSYS;
+}
+
 /**
  * fault exception handling
  */
 void rt_hw_hard_fault_exception(struct exception_stack_frame *contex)
 {
-    rt_kprintf("psr: 0x%08x\n", contex->psr);
-    rt_kprintf(" pc: 0x%08x\n", contex->pc);
-    rt_kprintf(" lr: 0x%08x\n", contex->lr);
-    rt_kprintf("r12: 0x%08x\n", contex->r12);
-    rt_kprintf("r03: 0x%08x\n", contex->r3);
-    rt_kprintf("r02: 0x%08x\n", contex->r2);
-    rt_kprintf("r01: 0x%08x\n", contex->r1);
-    rt_kprintf("r00: 0x%08x\n", contex->r0);
-
-    if (rt_current_thread != RT_NULL)
+    if (rt_hw_hard_fault_hook(contex) != RT_EOK)
     {
-        rt_kprintf("hard fault on thread: %s\n", rt_current_thread->name);
+        rt_kprintf("psr: 0x%08x\n", contex->psr);
+        rt_kprintf(" pc: 0x%08x\n", contex->pc);
+        rt_kprintf(" lr: 0x%08x\n", contex->lr);
+        rt_kprintf("r12: 0x%08x\n", contex->r12);
+        rt_kprintf("r03: 0x%08x\n", contex->r3);
+        rt_kprintf("r02: 0x%08x\n", contex->r2);
+        rt_kprintf("r01: 0x%08x\n", contex->r1);
+        rt_kprintf("r00: 0x%08x\n", contex->r0);
+
+        if (rt_current_thread != RT_NULL)
+        {
+            rt_kprintf("hard fault on thread: %s\n", rt_current_thread->name);
+        }
     }
 
 #if defined(RT_USING_FINSH) && defined(MSH_USING_BUILT_IN_COMMANDS)
     list_thread();
+#endif
+
+#ifdef RT_HARD_FAULT_AUTO_RESET
+    rt_hw_cpu_reset();
 #endif
 
     while (1);

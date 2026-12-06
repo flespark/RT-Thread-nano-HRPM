@@ -170,6 +170,7 @@ rt_thread_t rt_thread_idle_gethandler(void);
 void rt_system_scheduler_init(void);
 void rt_system_scheduler_start(void);
 
+rt_bool_t rt_need_schedule(void);
 void rt_schedule(void);
 void rt_schedule_insert_thread(struct rt_thread *thread);
 void rt_schedule_remove_thread(struct rt_thread *thread);

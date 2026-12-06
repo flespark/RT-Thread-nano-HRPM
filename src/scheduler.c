@@ -21,6 +21,13 @@
  * 2010-12-13     Bernard      add defunct list initialization even if not use heap.
  * 2011-05-10     Bernard      clean scheduler debug log.
  * 2013-12-21     Grissiom     add rt_critical_level
+ * 2018-11-22     Jesven       remove the current task from ready queue
+ *                             add per cpu ready queue
+ *                             add _get_highest_priority_thread to find highest priority task
+ *                             rt_schedule_insert_thread won't insert current task to ready queue
+ *                             in smp version, rt_hw_context_switch_interrupt maybe switch to
+ *                               new task directly
+ *
  */
 
 #include <rtthread.h>
@@ -256,6 +263,34 @@ void rt_schedule(void)
 
     /* enable interrupt */
     rt_hw_interrupt_enable(level);
+}
+
+/**
+ * Check whether a higher-priority ready thread can preempt the current thread.
+ * Note: in RT-Thread, a numerically smaller priority value means higher priority.
+ */
+rt_bool_t rt_need_schedule(void)
+{
+    register rt_base_t level;
+    register rt_ubase_t highest_ready_priority;
+    rt_bool_t need = RT_FALSE;
+
+    level = rt_hw_interrupt_disable();
+    if (rt_current_thread != RT_NULL && rt_thread_ready_priority_group != 0)
+    {
+#if RT_THREAD_PRIORITY_MAX <= 32
+        highest_ready_priority = __rt_ffs(rt_thread_ready_priority_group) - 1;
+#else
+        register rt_ubase_t number;
+
+        number = __rt_ffs(rt_thread_ready_priority_group) - 1;
+        highest_ready_priority = (number << 3) + __rt_ffs(rt_thread_ready_table[number]) - 1;
+#endif
+        need = (highest_ready_priority < rt_current_thread->current_priority) ? RT_TRUE : RT_FALSE;
+    }
+    rt_hw_interrupt_enable(level);
+
+    return need;
 }
 
 /*

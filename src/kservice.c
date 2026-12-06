@@ -23,6 +23,11 @@
 #include <rthw.h>
 
 
+/* use long long for printf unless explicitly disabled */
+#ifndef RT_PRINTF_DISABLE_LONGLONG
+#define RT_PRINTF_LONGLONG
+#endif
+
 /* use precision */
 #define RT_PRINTF_PRECISION
 
@@ -1129,6 +1134,13 @@ RT_WEAK void rt_hw_console_output(const char *str)
     /* empty console output */
 }
 
+#ifdef RT_CONSOLE_ADD_TIMESTAMP
+RT_WEAK const char *rt_hw_console_timestamp(void)
+{
+    return RT_NULL;
+}
+#endif
+
 /**
  * This function will put string to the console.
  *
@@ -1176,6 +1188,21 @@ void rt_kprintf(const char *fmt, ...)
     length = rt_vsnprintf(rt_log_buf, sizeof(rt_log_buf) - 1, fmt, args);
     if (length > RT_CONSOLEBUF_SIZE - 1)
         length = RT_CONSOLEBUF_SIZE - 1;
+#ifdef RT_CONSOLE_ADD_TIMESTAMP
+    {
+        static rt_bool_t _line_start = RT_TRUE;
+        extern const char *rt_hw_console_timestamp(void);
+        if (_line_start)
+        {
+            const char *ts = rt_hw_console_timestamp();
+            if (ts != RT_NULL)
+            {
+                rt_hw_console_output(ts);
+            }
+        }
+        _line_start = (length > 0 && rt_log_buf[length - 1] == '\n') ? RT_TRUE : RT_FALSE;
+    }
+#endif
 #ifdef RT_USING_DEVICE
     if (_console_device == RT_NULL)
     {

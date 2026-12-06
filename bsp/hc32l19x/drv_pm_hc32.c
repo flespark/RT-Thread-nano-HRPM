@@ -42,13 +42,22 @@ static void _hc32_pm_sleep(struct rt_pm *pm, rt_uint8_t mode)
         break;
 
     case PM_SLEEP_MODE_LIGHT:
-        /* Cortex-M0+ requires IRQ enabled before entering HC32 LPM sleep */
+        /*
+         * NOTE: On HC32L19x silicon, executing WFI with PRIMASK=1 (interrupts masked)
+         * prevents the MCU from waking up, so IRQs must be enabled immediately before
+         * entering Sleep/DeepSleep.
+         * Be aware that a narrow lost-wakeup race window exists between __enable_irq()
+         * and __WFI() if an IRQ fires and readies a thread before WFI executes. On MCUs
+         * whose WIC/WFI supports waking with PRIMASK=1 (or SEVONPEND + WFE), keep IRQs
+         * masked across WFI and re-enable them after wakeup instead.
+         */
         __enable_irq();
         Lpm_GotoSleep(FALSE);
         __disable_irq();
         break;
 
     case PM_SLEEP_MODE_DEEP:
+        /* See NOTE above regarding HC32L19x PRIMASK=0 wakeup requirement */
         __enable_irq();
         Lpm_GotoDeepSleep(FALSE);
         __disable_irq();

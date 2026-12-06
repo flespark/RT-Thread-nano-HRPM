@@ -18,5 +18,6 @@ compile_commands.json
 
 # SCons & Python
 .sconsign.dblite
+cconfig.h
 __pycache__/
 *.pyc

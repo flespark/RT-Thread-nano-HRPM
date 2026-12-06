@@ -1,0 +1,8 @@
+mainmenu "RT-Thread Nano HRPM Configuration"
+
+config RTT_DIR
+    string
+    option env="RTT_ROOT"
+    default "../.."
+
+source "$RTT_DIR/Kconfig"

@@ -1,21 +1,42 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(RT-Thread-nano-HRPM LANGUAGES C ASM)
-
-# ---------- Configuration Options ----------
+# ---------- Configuration Options (declared before project() for toolchain selection) ----------
 set(RT_TARGET_CPU "cortex-m0plus" CACHE STRING
     "Target ARM CPU port (cortex-m0, cortex-m0plus, cortex-m3, cortex-m4, cortex-m7, none)")
 set_property(CACHE RT_TARGET_CPU PROPERTY STRINGS
     "cortex-m0" "cortex-m0plus" "cortex-m3" "cortex-m4" "cortex-m7" "none")
 
+# Auto-select ARM GCC toolchain when building standalone for a Cortex-M target
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR
+   AND NOT RT_TARGET_CPU STREQUAL "none"
+   AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+    set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/gcc-arm-none-eabi.cmake"
+        CACHE FILEPATH "CMake toolchain file")
+endif()
+
+project(RT-Thread-nano-HRPM LANGUAGES C ASM)
+
 set(RT_CONFIG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bsp/template" CACHE PATH
     "Directory containing user rtconfig.h")
 
-option(RT_USING_HRPM    "Compile HRPM dual-LPTimer relay component" ON)
-option(RT_USING_PM      "Compile lightweight Nano PM 2.0 component" ON)
-option(RT_USING_SRTC    "Compile software RTC component" ON)
-option(RT_USING_FINSH   "Compile FinSH/msh shell component" OFF)
-option(RT_BUILD_TESTS   "Build native host unit tests" OFF)
+option(RT_USING_HRPM        "Compile HRPM dual-LPTimer relay component" ON)
+option(RT_USING_PM          "Compile lightweight Nano PM 2.0 component" ON)
+option(RT_USING_SRTC        "Compile software RTC component" ON)
+option(RT_USING_FINSH       "Compile FinSH/msh shell component" OFF)
+option(RT_USING_CACHE       "Compile Cortex-M7 cpu_cache.c (requires CMSIS board.h)" OFF)
+option(RT_AUTO_CPU_FLAGS    "Automatically add -mcpu/-mthumb flags for RT_TARGET_CPU" ON)
+option(RT_BUILD_TESTS       "Build native host unit tests" OFF)
+
+# Guard against accidentally compiling ARM Cortex-M assembly/ELF sections with a host compiler
+if(NOT RT_TARGET_CPU STREQUAL "none")
+    if(NOT CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|ARM)")
+        message(FATAL_ERROR
+            "RT_TARGET_CPU='${RT_TARGET_CPU}' requires an ARM cross-compiler toolchain.\n"
+            "  - For ARM cross-build:  cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake\n"
+            "  - For host unit tests:  cmake -S . -B build -DRT_TARGET_CPU=none -DRT_BUILD_TESTS=ON\n"
+            "(If reusing an existing build directory, delete it first to clear CMakeCache.txt.)")
+    endif()
+endif()
 
 # ---------- Core Kernel Sources ----------
 set(RTT_KERNEL_SOURCES
@@ -111,7 +132,7 @@ if(NOT RT_TARGET_CPU STREQUAL "none")
         list(APPEND RTT_LIBCPU_SOURCES ${RTT_CPU_DIR}/context_gcc.S)
     endif()
 
-    if(EXISTS "${RTT_CPU_DIR}/cpu_cache.c")
+    if(RT_USING_CACHE AND EXISTS "${RTT_CPU_DIR}/cpu_cache.c")
         list(APPEND RTT_LIBCPU_SOURCES ${RTT_CPU_DIR}/cpu_cache.c)
     endif()
 endif()
@@ -126,6 +147,13 @@ if(NOT RT_TARGET_CPU STREQUAL "none")
     add_library(rtthread::nano ALIAS rtthread_nano)
 
     target_include_directories(rtthread_nano PUBLIC ${RTT_INCLUDE_DIRS})
+
+    if(RT_AUTO_CPU_FLAGS AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(rtthread_nano PUBLIC
+            -mcpu=${RT_TARGET_CPU}
+            -mthumb
+        )
+    endif()
 
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         target_compile_definitions(rtthread_nano PUBLIC RT_DEBUG)

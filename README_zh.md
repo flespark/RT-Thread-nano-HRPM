@@ -86,13 +86,15 @@ target_link_libraries(my_firmware PRIVATE rtthread::nano)
 
 ### 独立交叉编译验证
 
+独立构建时会自动选用 `cmake/gcc-arm-none-eabi.cmake` 工具链，并按 `RT_TARGET_CPU`（默认 `cortex-m0plus`）自动注入 `-mcpu`/`-mthumb` 参数：
+
 ```bash
-cmake -S . -B build/m0plus -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake \
-    -DCMAKE_C_FLAGS="-mcpu=cortex-m0plus -mthumb -Os" \
-    -DCMAKE_ASM_FLAGS="-mcpu=cortex-m0plus -mthumb" \
-    -DRT_TARGET_CPU=cortex-m0plus
-cmake --build build/m0plus
+cmake -S . -B build
+cmake --build build
+
+# 或切换其他 Cortex-M 内核：
+cmake -S . -B build-m4 -DRT_TARGET_CPU=cortex-m4
+cmake --build build-m4
 ```
 
 ### 原生 SCons / Kconfig 构建（兼容 RT-Thread Env）

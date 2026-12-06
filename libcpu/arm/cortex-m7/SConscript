@@ -2,7 +2,9 @@ from building import *
 Import('rtconfig')
 
 cwd = GetCurrentDir()
-src = Glob('*.c')
+src = ['cpuport.c']
+if GetDepend('RT_USING_CACHE'):
+    src += ['cpu_cache.c']
 CPPPATH = [cwd]
 
 if rtconfig.PLATFORM == 'armcc':

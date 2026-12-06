@@ -26,7 +26,7 @@ SIZE    = PREFIX + 'size'
 OBJDUMP = PREFIX + 'objdump'
 OBJCOPY = PREFIX + 'objcopy'
 
-DEVICE  = ' -mcpu=cortex-m0plus -mthumb -ffunction-sections -fdata-sections'
+DEVICE  = ' -mcpu=' + CPU + ' -mthumb -ffunction-sections -fdata-sections'
 CFLAGS  = DEVICE + ' -Wall -Os'
 AFLAGS  = ' -c' + DEVICE + ' -x assembler-with-cpp'
 LFLAGS  = DEVICE + ' -Wl,--gc-sections'

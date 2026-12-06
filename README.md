@@ -86,13 +86,15 @@ target_link_libraries(my_firmware PRIVATE rtthread::nano)
 
 ### Cross-Compiling Standalone Static Library
 
+Standalone builds automatically select `cmake/gcc-arm-none-eabi.cmake` and apply `-mcpu`/`-mthumb` flags for `RT_TARGET_CPU` (defaults to `cortex-m0plus`):
+
 ```bash
-cmake -S . -B build/m0plus -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake \
-    -DCMAKE_C_FLAGS="-mcpu=cortex-m0plus -mthumb -Os" \
-    -DCMAKE_ASM_FLAGS="-mcpu=cortex-m0plus -mthumb" \
-    -DRT_TARGET_CPU=cortex-m0plus
-cmake --build build/m0plus
+cmake -S . -B build
+cmake --build build
+
+# Or target another Cortex-M core:
+cmake -S . -B build-m4 -DRT_TARGET_CPU=cortex-m4
+cmake --build build-m4
 ```
 
 ### Standalone SCons Build (RT-Thread Env Compatible)

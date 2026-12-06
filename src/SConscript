@@ -1,0 +1,32 @@
+Import('RTT_ROOT')
+Import('rtconfig')
+from building import *
+
+cwd = GetCurrentDir()
+src = Glob('*.c')
+CPPPATH = [RTT_ROOT + '/include']
+
+if not GetDepend('RT_USING_COMPONENTS_INIT'):
+    SrcRemove(src, ['components.c'])
+
+if not GetDepend('RT_USING_HEAP') or not GetDepend('RT_USING_SMALL_MEM'):
+    SrcRemove(src, ['mem.c'])
+
+if not GetDepend('RT_USING_HEAP') or not GetDepend('RT_USING_SLAB'):
+    SrcRemove(src, ['slab.c'])
+
+if not GetDepend('RT_USING_MEMPOOL'):
+    SrcRemove(src, ['mempool.c'])
+
+if not GetDepend('RT_USING_MEMHEAP'):
+    SrcRemove(src, ['memheap.c'])
+else:
+    if GetDepend('RT_USING_MEMHEAP_AS_HEAP'):
+        SrcRemove(src, ['mem.c'])
+
+if not GetDepend('RT_USING_DEVICE'):
+    SrcRemove(src, ['device.c'])
+
+group = DefineGroup('Kernel', src, depend = [''], CPPPATH = CPPPATH)
+
+Return('group')

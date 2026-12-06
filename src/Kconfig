@@ -1,0 +1,224 @@
+menu "RT-Thread Kernel"
+
+config RT_NAME_MAX
+    int "The maximal size of kernel object name"
+    range 2 32
+    default 10
+    help
+        Each kernel object, such as thread, timer, semaphore etc, has a name,
+        the RT_NAME_MAX is the maximal size of this object name.
+
+config RT_USING_ARCH_DATA_TYPE
+    bool "Use the data types defined in ARCH_CPU"
+    default n
+
+config RT_ALIGN_SIZE
+    int "Alignment size for CPU architecture data access"
+    default 8
+
+choice
+    prompt "The maximal level value of priority of thread"
+    default RT_THREAD_PRIORITY_32
+
+    config RT_THREAD_PRIORITY_8
+        bool "8"
+
+    config RT_THREAD_PRIORITY_32
+        bool "32"
+
+    config RT_THREAD_PRIORITY_256
+        bool "256"
+endchoice
+
+config RT_THREAD_PRIORITY_MAX
+    int
+    default 8   if RT_THREAD_PRIORITY_8
+    default 32  if RT_THREAD_PRIORITY_32
+    default 256 if RT_THREAD_PRIORITY_256
+
+config RT_TICK_PER_SECOND
+    int "Tick frequency, Hz"
+    range 10 1000
+    default 1000
+    help
+        System tick frequency in Hz. In HRPM mode this equals the LPTimer tick frequency.
+
+config RT_USING_OVERFLOW_CHECK
+    bool "Using stack overflow checking"
+    default y
+
+config RT_USING_HOOK
+    bool "Enable system hook"
+    default n
+    select RT_USING_IDLE_HOOK
+
+config RT_USING_IDLE_HOOK
+    bool "Enable IDLE Task hook"
+    default y if RT_USING_HOOK
+
+if RT_USING_IDLE_HOOK
+config RT_IDLE_HOOK_LIST_SIZE
+    int "The max size of idle hook list"
+    default 4
+    range 1 16
+endif
+
+config IDLE_THREAD_STACK_SIZE
+    int "The stack size of idle thread"
+    default 256
+
+config RT_USING_TIMER_SOFT
+    bool "Enable software timer with a timer thread"
+    default y
+
+if RT_USING_TIMER_SOFT
+config RT_TIMER_THREAD_PRIO
+    int "The priority level value of timer thread"
+    default 1
+
+config RT_TIMER_THREAD_STACK_SIZE
+    int "The stack size of timer thread"
+    default 512
+endif
+
+menuconfig RT_DEBUG
+    bool "Enable debugging features"
+    default n
+
+if RT_DEBUG
+config RT_DEBUG_COLOR
+    bool "Enable color debugging log"
+    default n
+
+config RT_DEBUG_INIT_CONFIG
+    bool "Enable debugging of components initialization"
+    default n
+
+config RT_DEBUG_INIT
+    int
+    default 1 if RT_DEBUG_INIT_CONFIG
+
+config RT_DEBUG_THREAD_CONFIG
+    bool "Enable debugging of Thread State Changes"
+    default n
+
+config RT_DEBUG_THREAD
+    int
+    default 1 if RT_DEBUG_THREAD_CONFIG
+
+config RT_DEBUG_SCHEDULER_CONFIG
+    bool "Enable debugging of Scheduler"
+    default n
+
+config RT_DEBUG_SCHEDULER
+    int
+    default 1 if RT_DEBUG_SCHEDULER_CONFIG
+
+config RT_DEBUG_IPC_CONFIG
+    bool "Enable debugging of IPC"
+    default n
+
+config RT_DEBUG_IPC
+    int
+    default 1 if RT_DEBUG_IPC_CONFIG
+
+config RT_DEBUG_TIMER_CONFIG
+    bool "Enable debugging of Timer"
+    default n
+
+config RT_DEBUG_TIMER
+    int
+    default 1 if RT_DEBUG_TIMER_CONFIG
+
+config RT_DEBUG_IRQ_CONFIG
+    bool "Enable debugging of IRQ"
+    default n
+
+config RT_DEBUG_IRQ
+    int
+    default 1 if RT_DEBUG_IRQ_CONFIG
+endif
+
+menu "Inter-Thread communication"
+
+config RT_USING_SEMAPHORE
+    bool "Enable semaphore"
+    default y
+
+config RT_USING_MUTEX
+    bool "Enable mutex"
+    default y
+
+config RT_USING_EVENT
+    bool "Enable event flag"
+    default y
+
+config RT_USING_MAILBOX
+    bool "Enable mailbox"
+    default y
+
+config RT_USING_MESSAGEQUEUE
+    bool "Enable message queue"
+    default n
+
+endmenu
+
+menu "Memory Management"
+
+config RT_USING_MEMPOOL
+    bool "Using memory pool"
+    default n
+
+config RT_USING_MEMHEAP
+    bool "Using memory heap object"
+    default n
+
+choice
+    prompt "Dynamic Heap Management"
+    default RT_USING_SMALL_MEM
+
+    config RT_USING_NOHEAP
+        bool "Disable Heap"
+
+    config RT_USING_SMALL_MEM
+        bool "Small Memory Algorithm"
+
+    config RT_USING_SLAB
+        bool "SLAB Algorithm for large memory"
+
+    config RT_USING_MEMHEAP_AS_HEAP
+        bool "Use all of memheap objects as heap"
+        select RT_USING_MEMHEAP
+endchoice
+
+config RT_USING_HEAP
+    bool
+    default n if RT_USING_NOHEAP
+    default y if RT_USING_SMALL_MEM
+    default y if RT_USING_SLAB
+    default y if RT_USING_MEMHEAP_AS_HEAP
+
+endmenu
+
+config RT_USING_DEVICE
+    bool "Using kernel device object"
+    default n
+
+config RT_USING_CONSOLE
+    bool "Using console for rt_kprintf"
+    default y
+
+if RT_USING_CONSOLE
+config RT_CONSOLEBUF_SIZE
+    int "The buffer size for console log printf"
+    default 256
+
+endif
+
+config RT_VER_NUM
+    hex
+    default 0x30104
+    help
+        RT-Thread version number (v3.1.5)
+
+endmenu

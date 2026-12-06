@@ -1,0 +1,22 @@
+# Build directories
+build/
+cmake-build-*/
+*.o
+*.obj
+*.a
+*.elf
+*.hex
+*.bin
+*.map
+*.lst
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+compile_commands.json
+
+# SCons & Python
+.sconsign.dblite
+__pycache__/
+*.pyc

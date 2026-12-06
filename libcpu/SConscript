@@ -1,0 +1,29 @@
+import os
+Import('RTT_ROOT')
+Import('rtconfig')
+from building import *
+
+arch = rtconfig.ARCH
+comm = os.path.join(arch, 'common')
+cpu_dir = os.path.join(arch, rtconfig.CPU)
+
+objs = []
+if os.path.isfile(os.path.join(GetCurrentDir(), arch, 'SConscript')):
+    objs = SConscript(os.path.join(arch, 'SConscript'))
+else:
+    src = []
+    if rtconfig.PLATFORM == 'armcc':
+        src += Glob(cpu_dir + '/*.c') + Glob(cpu_dir + '/*_rvds.S')
+        src += Glob(comm + '/*.c') + Glob(comm + '/*_rvds.S')
+    elif rtconfig.PLATFORM == 'gcc':
+        src += Glob(cpu_dir + '/*_init.S')
+        src += Glob(cpu_dir + '/*.c') + Glob(cpu_dir + '/*_gcc.S')
+        src += Glob(comm + '/*.c') + Glob(comm + '/*_gcc.S')
+    elif rtconfig.PLATFORM == 'iar':
+        src += Glob(cpu_dir + '/*.c') + Glob(cpu_dir + '/*_iar.S')
+        src += Glob(comm + '/*.c') + Glob(comm + '/*_iar.S')
+
+    CPPPATH = [os.path.join(RTT_ROOT, 'libcpu', cpu_dir), os.path.join(RTT_ROOT, 'libcpu', comm)]
+    objs = DefineGroup(rtconfig.CPU.upper(), src, depend = [''], CPPPATH = CPPPATH)
+
+Return('objs')

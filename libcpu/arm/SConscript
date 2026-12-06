@@ -1,0 +1,8 @@
+import os
+Import('rtconfig')
+from building import *
+
+group = SConscript(os.path.join('common', 'SConscript'))
+group = group + SConscript(os.path.join(rtconfig.CPU, 'SConscript'))
+
+Return('group')

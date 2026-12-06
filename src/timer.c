@@ -371,7 +371,7 @@ rt_err_t rt_timer_start(rt_timer_t timer)
             {
                 continue;
             }
-            else if ((t->timeout_tick - timer->timeout_tick) < RT_TICK_MAX / 2)
+            else if ((rt_int32_t)(t->timeout_tick - timer->timeout_tick) > 0)
             {
                 break;
             }
@@ -544,7 +544,7 @@ void rt_timer_check(void)
          * It supposes that the new tick shall less than the half duration of
          * tick max.
          */
-        if ((current_tick - t->timeout_tick) < RT_TICK_MAX / 2)
+        if ((rt_int32_t)(current_tick - t->timeout_tick) >= 0)
         {
             RT_OBJECT_HOOK_CALL(rt_timer_enter_hook, (t));
 
@@ -628,7 +628,7 @@ void rt_soft_timer_check(void)
          * It supposes that the new tick shall less than the half duration of
          * tick max.
          */
-        if ((current_tick - t->timeout_tick) < RT_TICK_MAX / 2)
+        if ((rt_int32_t)(current_tick - t->timeout_tick) >= 0)
         {
             RT_OBJECT_HOOK_CALL(rt_timer_enter_hook, (t));
 

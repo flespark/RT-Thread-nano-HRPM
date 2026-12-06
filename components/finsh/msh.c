@@ -78,13 +78,13 @@ int cmd_free(int argc, char **argv)
     extern void list_memheap(void);
     list_memheap();
 #else
-    rt_size_t total = 0, used = 0, max_used = 0;
+    rt_uint32_t total = 0, used = 0, max_used = 0;
 
     rt_memory_info(&total, &used, &max_used);
-    rt_kprintf("total    : %d\n", total);
-    rt_kprintf("used     : %d\n", used);
-    rt_kprintf("maximum  : %d\n", max_used);
-    rt_kprintf("available: %d\n", total - used);
+    rt_kprintf("total    : %u\n", total);
+    rt_kprintf("used     : %u\n", used);
+    rt_kprintf("maximum  : %u\n", max_used);
+    rt_kprintf("available: %u\n", total - used);
 #endif
     return 0;
 }

@@ -11,6 +11,8 @@
 #include "hc32l19x.h"
 #include "sysctrl.h"
 #include "flash.h"
+#include "gpio.h"
+#include "uart.h"
 #include "ddl.h"
 
 #ifdef RT_USING_HRPM
@@ -18,6 +20,11 @@
 #include "drv_lptimer_hc32.h"
 #endif
 
+/*
+ * Note: HC32L196PC_GCC_RTT.ld places the .stack section right after .bss and
+ * sets _estack at the top of .stack. Starting the RT-Thread heap at _estack
+ * avoids overlapping the MSP stack.
+ */
 #if defined(__CC_ARM) || defined(__CLANG_ARM)
 extern int Image$RW_IRAM1$ZI$Limit;
 #define HC32_HEAP_BEGIN     ((void *)&Image$RW_IRAM1$ZI$Limit)
@@ -25,12 +32,18 @@ extern int Image$RW_IRAM1$ZI$Limit;
 #pragma section="CSTACK"
 #define HC32_HEAP_BEGIN     (__segment_end("CSTACK"))
 #else
-extern int __bss_end__;
-#define HC32_HEAP_BEGIN     ((void *)&__bss_end__)
+extern int _estack;
+#define HC32_HEAP_BEGIN     ((void *)&_estack)
 #endif
 
 #ifndef HC32_RAM_END
 #define HC32_RAM_END        (0x20000000UL + (32UL * 1024UL))
+#endif
+
+#ifndef HC32_CONSOLE_UART
+#define HC32_CONSOLE_UART       M0P_UART1
+#define HC32_CONSOLE_UART_CLK   SysctrlPeripheralUart1
+#define HC32_CONSOLE_BAUDRATE   115200U
 #endif
 
 static void _hc32_clock_init(void)
@@ -59,6 +72,59 @@ static void _hc32_clock_init(void)
     Sysctrl_ClkSourceEnable(SysctrlClkXTL, TRUE);
 }
 
+#ifdef RT_USING_CONSOLE
+static void _hc32_console_uart_init(void)
+{
+    stc_gpio_cfg_t gpio_cfg;
+    stc_uart_cfg_t uart_cfg;
+
+    Sysctrl_SetPeripheralGate(SysctrlPeripheralGpio, TRUE);
+    Sysctrl_SetPeripheralGate(HC32_CONSOLE_UART_CLK, TRUE);
+
+    /* PA02 -> UART1_TX (AF1) */
+    DDL_ZERO_STRUCT(gpio_cfg);
+    gpio_cfg.enDir = GpioDirOut;
+    gpio_cfg.enPu  = GpioPuEnable;
+    Gpio_Init(GpioPortA, GpioPin2, &gpio_cfg);
+    Gpio_SetAfMode(GpioPortA, GpioPin2, GpioAf1);
+
+    DDL_ZERO_STRUCT(uart_cfg);
+    uart_cfg.enRunMode        = UartMskMode1;
+    uart_cfg.enStopBit        = UartMsk1bit;
+    uart_cfg.enMmdorCk        = UartMskDataOrAddr;
+    uart_cfg.stcBaud.u32Baud  = HC32_CONSOLE_BAUDRATE;
+    uart_cfg.stcBaud.enClkDiv = UartMsk8Or16Div;
+    uart_cfg.stcBaud.u32Pclk  = Sysctrl_GetPClkFreq();
+    Uart_Init(HC32_CONSOLE_UART, &uart_cfg);
+}
+
+void rt_hw_console_output(const char *str)
+{
+    rt_size_t i;
+    rt_size_t len = rt_strlen(str);
+
+    for (i = 0; i < len; i++)
+    {
+        if (str[i] == '\n')
+        {
+            Uart_SendDataPoll(HC32_CONSOLE_UART, '\r');
+        }
+        Uart_SendDataPoll(HC32_CONSOLE_UART, (uint8_t)str[i]);
+    }
+}
+
+#ifdef RT_CONSOLE_ADD_TIMESTAMP
+const char *rt_hw_console_timestamp(void)
+{
+#ifdef RT_USING_HRPM
+    return rt_hrpm_get_boot_timestamp();
+#else
+    return RT_NULL;
+#endif
+}
+#endif /* RT_CONSOLE_ADD_TIMESTAMP */
+#endif /* RT_USING_CONSOLE */
+
 void rt_hw_board_init(void)
 {
 #if defined(RT_USING_HEAP)
@@ -68,6 +134,10 @@ void rt_hw_board_init(void)
     __set_PRIMASK(0);
     _hc32_clock_init();
     __set_PRIMASK(1);
+
+#ifdef RT_USING_CONSOLE
+    _hc32_console_uart_init();
+#endif
 
 #ifdef RT_USING_HRPM
     rt_hrpm_lptimer_init(hc32_hrpm_lptimer_ops());
@@ -83,7 +153,7 @@ void rt_hw_board_init(void)
 }
 
 /**
- * Cleanly bridge HC32 DDL tick via kernel weak hook (no DDL coupling inside src/clock.c).
+ * Bridge HC32 DDL tick via kernel weak hook (no DDL coupling inside src/clock.c).
  */
 void rt_hw_tick_increase_hook(void)
 {

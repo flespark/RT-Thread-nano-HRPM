@@ -1,0 +1,32 @@
+import os
+import sys
+
+RTT_ROOT = os.path.normpath(os.path.join(os.getcwd(), '..', '..'))
+if os.getenv('RTT_ROOT'):
+    RTT_ROOT = os.getenv('RTT_ROOT')
+
+sys.path = sys.path + [os.path.join(RTT_ROOT, 'tools')]
+import rtconfig
+from building import *
+
+TARGET = 'rtthread_hc32l19x.' + rtconfig.TARGET_EXT
+
+env = Environment(
+    tools = ['mingw'] if sys.platform == 'win32' else ['default'],
+    AS = rtconfig.AS,
+    ASFLAGS = rtconfig.AFLAGS,
+    CC = rtconfig.CC,
+    CFLAGS = rtconfig.CFLAGS,
+    AR = rtconfig.AR,
+    ARFLAGS = '-rc',
+    RANLIB = rtconfig.PREFIX + 'ranlib',
+    LINK = rtconfig.LINK,
+    LINKFLAGS = rtconfig.LFLAGS,
+)
+env.PrependENVPath('PATH', rtconfig.EXEC_PATH)
+
+Export('RTT_ROOT')
+Export('rtconfig')
+
+objs = PrepareBuilding(env, RTT_ROOT, has_libcpu = False)
+DoBuilding(TARGET, objs)

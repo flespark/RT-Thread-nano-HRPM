@@ -84,15 +84,16 @@ add_subdirectory(RT-Thread-nano-HRPM)
 target_link_libraries(my_firmware PRIVATE rtthread::nano)
 ```
 
-### Cross-Compiling Standalone Static Library
+### Building Flashable HC32L19x Firmware ELF (Default Standalone Build)
 
-Standalone builds automatically select `cmake/gcc-arm-none-eabi.cmake` and apply `-mcpu`/`-mthumb` flags for `RT_TARGET_CPU` (defaults to `cortex-m0plus`):
+Standalone builds automatically select `cmake/gcc-arm-none-eabi.cmake` and build the flashable **HC32L19x** reference firmware (`rtthread_hc32l19x.elf`, `.hex`, `.bin`):
 
 ```bash
 cmake -S . -B build
 cmake --build build
+# Output: build/bsp/hc32l19x/rtthread_hc32l19x.{elf,hex,bin}
 
-# Or target another Cortex-M core:
+# Or build static library only for another Cortex-M core:
 cmake -S . -B build-m4 -DRT_TARGET_CPU=cortex-m4
 cmake --build build-m4
 ```
@@ -102,6 +103,11 @@ cmake --build build-m4
 This repository is also compatible with native RT-Thread **SCons** and **Kconfig** (`menuconfig`), including built-in `tools/` scripts:
 
 ```bash
+# Build flashable HC32L19x ELF/HEX/BIN via SCons:
+cd bsp/hc32l19x
+scons -j4
+
+# Or build portable template static library:
 cd bsp/template
 scons -j4
 ```

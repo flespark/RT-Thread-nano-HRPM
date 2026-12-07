@@ -84,15 +84,16 @@ add_subdirectory(RT-Thread-nano-HRPM)
 target_link_libraries(my_firmware PRIVATE rtthread::nano)
 ```
 
-### 独立交叉编译验证
+### 编译可直接烧录的 HC32L19x 固件 ELF（默认独立构建）
 
-独立构建时会自动选用 `cmake/gcc-arm-none-eabi.cmake` 工具链，并按 `RT_TARGET_CPU`（默认 `cortex-m0plus`）自动注入 `-mcpu`/`-mthumb` 参数：
+独立构建时会自动选用 `cmake/gcc-arm-none-eabi.cmake` 工具链，并默认编译出可直接烧录的 **HC32L19x** 参考固件（`rtthread_hc32l19x.elf` / `.hex` / `.bin`）：
 
 ```bash
 cmake -S . -B build
 cmake --build build
+# 产物：build/bsp/hc32l19x/rtthread_hc32l19x.{elf,hex,bin}
 
-# 或切换其他 Cortex-M 内核：
+# 或为其他 Cortex-M 内核单独编译静态库：
 cmake -S . -B build-m4 -DRT_TARGET_CPU=cortex-m4
 cmake --build build-m4
 ```
@@ -102,6 +103,11 @@ cmake --build build-m4
 本仓库同时内置完整 `tools/`、`SConscript` 与 `Kconfig`，支持独立执行 `scons` 编译或直接作为外部 RT-Thread BSP 的 `RTT_ROOT`：
 
 ```bash
+# 直接通过 SCons 编译可烧录的 HC32L19x ELF/HEX/BIN：
+cd bsp/hc32l19x
+scons -j4
+
+# 或编译通用移植模板静态库：
 cd bsp/template
 scons -j4
 ```

@@ -6,6 +6,17 @@ set(RT_TARGET_CPU "cortex-m0plus" CACHE STRING
 set_property(CACHE RT_TARGET_CPU PROPERTY STRINGS
     "cortex-m0" "cortex-m0plus" "cortex-m3" "cortex-m4" "cortex-m7" "none")
 
+# Default standalone BSP firmware target (hc32l19x builds a directly flashable ELF)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND RT_TARGET_CPU STREQUAL "cortex-m0plus")
+    set(_RT_DEFAULT_BSP "hc32l19x")
+else()
+    set(_RT_DEFAULT_BSP "none")
+endif()
+
+set(RT_BUILD_BSP "${_RT_DEFAULT_BSP}" CACHE STRING
+    "Flashable BSP firmware target to build (hc32l19x, none)")
+set_property(CACHE RT_BUILD_BSP PROPERTY STRINGS "hc32l19x" "none")
+
 # Auto-select ARM GCC toolchain when building standalone for a Cortex-M target
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR
    AND NOT RT_TARGET_CPU STREQUAL "none"
@@ -16,7 +27,13 @@ endif()
 
 project(RT-Thread-nano-HRPM LANGUAGES C ASM)
 
-set(RT_CONFIG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bsp/template" CACHE PATH
+if(RT_BUILD_BSP STREQUAL "hc32l19x")
+    set(_RT_DEFAULT_CONFIG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bsp/hc32l19x")
+else()
+    set(_RT_DEFAULT_CONFIG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/bsp/template")
+endif()
+
+set(RT_CONFIG_DIR "${_RT_DEFAULT_CONFIG_DIR}" CACHE PATH
     "Directory containing user rtconfig.h")
 
 option(RT_USING_HRPM        "Compile HRPM dual-LPTimer relay component" ON)
@@ -158,6 +175,14 @@ if(NOT RT_TARGET_CPU STREQUAL "none")
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
         target_compile_definitions(rtthread_nano PUBLIC RT_DEBUG)
     endif()
+endif()
+
+# ---------- Optional Flashable BSP Firmware Target ----------
+if(NOT RT_BUILD_BSP STREQUAL "none" AND NOT RT_TARGET_CPU STREQUAL "none")
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bsp/${RT_BUILD_BSP}/CMakeLists.txt")
+        message(FATAL_ERROR "Unsupported RT_BUILD_BSP='${RT_BUILD_BSP}': bsp/${RT_BUILD_BSP}/CMakeLists.txt not found")
+    endif()
+    add_subdirectory("bsp/${RT_BUILD_BSP}")
 endif()
 
 # ---------- Host Unit Tests ----------

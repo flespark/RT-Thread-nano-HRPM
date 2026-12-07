@@ -12,7 +12,7 @@ set(CMAKE_OBJDUMP      ${TOOLCHAIN_PREFIX}objdump)
 set(CMAKE_NM           ${TOOLCHAIN_PREFIX}nm)
 
 set(CMAKE_C_FLAGS_INIT
-    "-fdata-sections -ffunction-sections --specs=nano.specs")
+    "-fdata-sections -ffunction-sections")
 set(CMAKE_CXX_FLAGS_INIT
     "${CMAKE_C_FLAGS_INIT} -fno-rtti -fno-exceptions -fno-threadsafe-statics")
 set(CMAKE_EXE_LINKER_FLAGS_INIT

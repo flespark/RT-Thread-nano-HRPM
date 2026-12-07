@@ -1,0 +1,32 @@
+import os
+from building import *
+
+cwd = GetCurrentDir()
+src = Split('''
+board.c
+drv_lptimer_hc32.c
+drv_pm_hc32.c
+applications/main.c
+libraries/cmsis/Device/HDSC/HC32L19X/Source/system_hc32l19x.c
+libraries/cmsis/Device/HDSC/HC32L19X/Source/GCC/startup_hc32l19x.s
+libraries/hc32l19x_ddl/src/ddl.c
+libraries/hc32l19x_ddl/src/flash.c
+libraries/hc32l19x_ddl/src/gpio.c
+libraries/hc32l19x_ddl/src/interrupts_hc32l19x.c
+libraries/hc32l19x_ddl/src/lpm.c
+libraries/hc32l19x_ddl/src/lptim.c
+libraries/hc32l19x_ddl/src/reset.c
+libraries/hc32l19x_ddl/src/sysctrl.c
+libraries/hc32l19x_ddl/src/uart.c
+''')
+
+CPPPATH = [
+    cwd,
+    os.path.join(cwd, 'libraries/cmsis/Include'),
+    os.path.join(cwd, 'libraries/cmsis/Device/HDSC/HC32L19X/Include'),
+    os.path.join(cwd, 'libraries/hc32l19x_ddl/inc'),
+]
+
+group = DefineGroup('BSP_HC32L19x', src, depend = [''], CPPPATH = CPPPATH)
+
+Return('group')

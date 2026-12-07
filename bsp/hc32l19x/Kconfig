@@ -1,0 +1,8 @@
+mainmenu "RT-Thread Nano HRPM (HC32L19x) Configuration"
+
+config RTT_DIR
+    string
+    option env="RTT_ROOT"
+    default "../.."
+
+source "$RTT_DIR/Kconfig"

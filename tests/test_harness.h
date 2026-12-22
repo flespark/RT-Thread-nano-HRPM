@@ -51,6 +51,9 @@ extern struct mock_lptimer_hw g_mock_hw;
 
 void mock_hw_reset(void);
 const struct rt_hrpm_lptimer_ops *mock_hw_get_ops(void);
+rt_base_t mock_hw_get_irq_level(void);
+int mock_hw_get_exit_critical_count(void);
+rt_base_t mock_hw_get_irq_at_exit_critical(void);
 
 /* Advance simulated LPTimer clock by `ticks` ticks, firing Base/Wakeup ISRs accurately */
 void mock_hw_advance_ticks(rt_uint32_t ticks);

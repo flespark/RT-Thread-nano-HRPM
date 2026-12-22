@@ -3,6 +3,9 @@
 
 struct mock_lptimer_hw g_mock_hw;
 static rt_base_t _mock_irq_level = 0;
+static rt_uint16_t _mock_crit_level = 0;
+static int _mock_exit_critical_count = 0;
+static rt_base_t _mock_irq_at_exit_critical = -1;
 
 /* Minimal kernel stubs required for standalone host testing of timer/hrpm/pm/srtc */
 rt_base_t rt_hw_interrupt_disable(void)
@@ -34,10 +37,37 @@ rt_err_t rt_thread_yield(void)
 
 void rt_enter_critical(void)
 {
+    _mock_crit_level++;
 }
 
 void rt_exit_critical(void)
 {
+    _mock_irq_at_exit_critical = _mock_irq_level;
+    _mock_exit_critical_count++;
+    if (_mock_crit_level > 0)
+    {
+        _mock_crit_level--;
+    }
+}
+
+rt_uint16_t rt_critical_level(void)
+{
+    return _mock_crit_level;
+}
+
+rt_base_t mock_hw_get_irq_level(void)
+{
+    return _mock_irq_level;
+}
+
+int mock_hw_get_exit_critical_count(void)
+{
+    return _mock_exit_critical_count;
+}
+
+rt_base_t mock_hw_get_irq_at_exit_critical(void)
+{
+    return _mock_irq_at_exit_critical;
 }
 
 void rt_hw_console_output(const char *str)
@@ -103,6 +133,9 @@ static const struct rt_hrpm_lptimer_ops _mock_ops =
 void mock_hw_reset(void)
 {
     _mock_irq_level = 0;
+    _mock_crit_level = 0;
+    _mock_exit_critical_count = 0;
+    _mock_irq_at_exit_critical = -1;
     rt_system_timer_init();
     TEST_ASSERT_EQ(rt_hrpm_lptimer_init(&_mock_ops), RT_EOK);
 }

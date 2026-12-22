@@ -264,11 +264,20 @@ static void _pm_change_sleep_mode(struct rt_pm *pm)
         return;
     }
 
+    /*
+     * Lock the scheduler across device suspend/sleep/resume: if a board port
+     * re-enables IRQs inside sleep() (e.g., HC32L19x WFI requires PRIMASK=0),
+     * disabling IRQs alone does not stop a waking ISR's rt_schedule() -> PendSV
+     * from switching threads before RT_PM_EXIT_SLEEP and device resume finish.
+     */
+    rt_enter_critical();
+
     /* Suspend registered devices; roll back if any device refuses */
     if (_pm_device_suspend(sleep_mode, &failed_dev) != RT_EOK)
     {
         _pm_device_resume_until(sleep_mode, failed_dev);
         rt_hw_interrupt_enable(level);
+        rt_exit_critical();
         return;
     }
 
@@ -287,6 +296,7 @@ static void _pm_change_sleep_mode(struct rt_pm *pm)
     _pm_device_resume_until(sleep_mode, RT_NULL);
 
     rt_hw_interrupt_enable(level);
+    rt_exit_critical();
 }
 
 void rt_system_power_manager(void)
